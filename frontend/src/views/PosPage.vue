@@ -48,6 +48,7 @@ onMounted(async () => {
   await auth.fetchUser()
   await pos.fetchProducts()
   await pos.fetchActiveShift()
+  await loadShopSettings()
   await nextTick()
 
   gsap.from('.panel-products', { opacity: 0, x: -20, duration: 0.45, ease: 'power2.out', delay: 0.1 })
@@ -69,6 +70,16 @@ async function logout() {
 // ── UI state ───────────────────────────────────────────
 const isProcessing   = ref(false)
 const successMsg     = ref('')
+
+// Toko settings (untuk struk thermal)
+interface ShopSettings { name: string; address?: string; phone?: string; receipt_footer?: string }
+const shopSettings = ref<ShopSettings | null>(null)
+async function loadShopSettings() {
+  try {
+    const res = await import('@/utils/axios').then(m => m.default.get('/settings'))
+    shopSettings.value = res.data
+  } catch { /* non-fatal — kasir mungkin tidak punya akses settings */ }
+}
 
 // Modal shift
 const showShiftModal = ref(false)
@@ -335,79 +346,98 @@ function handleCurrencyInput(modelValue: string, updateFn: (val: string) => void
 function printReceipt() {
   if (!orderResult.value) return
   const o = orderResult.value
-  const payLabel: Record<string, string> = { 
-    cash: 'Tunai', 
-    qris: 'QRIS', 
-    transfer: 'Transfer',
-    bca_va: 'BCA VA',
-    mandiri_bill: 'Mandiri VA',
-    bni_va: 'BNI VA',
-    bri_va: 'BRI VA'
+  const payLabel: Record<string, string> = { cash: 'Tunai', qris: 'QRIS', transfer: 'Transfer', bca_va: 'BCA VA', mandiri_bill: 'Mandiri VA', bri_va: 'BRI VA' }
+
+  // Ambil data toko dari settings (fallback ke default)
+  const shopName    = shopSettings.value?.name    ?? 'DagangYuk'
+  const shopAddress = shopSettings.value?.address ?? ''
+  const shopPhone   = shopSettings.value?.phone   ?? ''
+  const shopFooter  = shopSettings.value?.receipt_footer ?? 'Terima kasih telah berbelanja!'
+
+  // Thermal receipt HTML — optimized untuk kertas 80mm
+  const html = `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Struk ${o.invoice_number}</title>
+<style>
+  @page { margin: 0; size: 80mm auto; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 11px;
+    width: 72mm;
+    margin: 0 auto;
+    padding: 4mm 3mm;
+    color: #000;
+    background: #fff;
   }
+  .center { text-align: center; }
+  .right  { text-align: right; }
+  .bold   { font-weight: bold; }
+  .lg     { font-size: 13px; }
+  .xl     { font-size: 15px; }
+  .line   { border-top: 1px dashed #000; margin: 3mm 0; }
+  .row    { display: flex; justify-content: space-between; align-items: flex-start; margin: 1.5mm 0; gap: 4px; }
+  .row .l { flex: 1; }
+  .row .r { white-space: nowrap; text-align: right; font-weight: 600; }
+  .item-name { font-weight: 600; }
+  .item-sub  { padding-left: 3mm; color: #333; }
+  .total-row { display: flex; justify-content: space-between; font-weight: bold; font-size: 13px; margin: 2mm 0; }
+  .change-box { border: 1.5px solid #000; padding: 3px 6px; text-align: center; font-weight: bold; font-size: 12px; margin-top: 3mm; }
+  .footer { text-align: center; margin-top: 4mm; font-size: 10px; line-height: 1.5; }
+  @media print {
+    body { width: 72mm; }
+    .no-print { display: none; }
+  }
+</style>
+</head>
+<body>
 
-  const html = `
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <meta charset="UTF-8">
-      <title>Struk - ${o.invoice_number}</title>
-      <style>
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: 'Courier New', monospace; font-size: 12px; width: 80mm; margin: 0 auto; padding: 8px; }
-        .center { text-align: center; }
-        .bold   { font-weight: bold; }
-        .big    { font-size: 14px; }
-        .line   { border-top: 1px dashed #000; margin: 6px 0; }
-        .row    { display: flex; justify-content: space-between; margin: 3px 0; }
-        .row .name { flex: 1; }
-        .row .price { text-align: right; white-space: nowrap; margin-left: 8px; }
-        .total-row  { display: flex; justify-content: space-between; font-weight: bold; font-size: 13px; margin: 4px 0; }
-        .change-box { border: 1px solid #000; padding: 4px 8px; margin-top: 6px; text-align: center; font-weight: bold; font-size: 13px; }
-        .footer { text-align: center; margin-top: 10px; font-size: 11px; }      </style>
-    </head>
-    <body>
-      <div class="center bold big">DagangYuk</div>
-      <div class="center">Point of Sale</div>
-      <div class="line"></div>
-      <div class="row"><span>No. Invoice</span><span>${o.invoice_number}</span></div>
-      <div class="row"><span>Tanggal</span><span>${o.created_at ?? '-'}</span></div>
-      <div class="row"><span>Kasir</span><span>${o.tenant_name ?? '-'}</span></div>
-      <div class="row"><span>Metode</span><span>${payLabel[o.payment_method] ?? o.payment_method}</span></div>
-      <div class="line"></div>
-      <div class="bold" style="margin-bottom:4px">ITEM PESANAN</div>
-      ${o.items.map(item => `
-        <div class="row">
-          <span class="name">${item.product_name}</span>
-        </div>
-        <div class="row" style="padding-left:8px">
-          <span>${item.quantity} x ${item.unit_price.toLocaleString('id-ID')}</span>
-          <span class="price">Rp ${item.subtotal.toLocaleString('id-ID')}</span>
-        </div>
-      `).join('')}
-      <div class="line"></div>
-      <div class="total-row">
-        <span>TOTAL</span>
-        <span>Rp ${o.total_amount.toLocaleString('id-ID')}</span>
-      </div>
-      ${o.payment_method === 'cash' ? `
-        <div class="row"><span>Uang Diterima</span><span>Rp ${o.paid_amount.toLocaleString('id-ID')}</span></div>
-        <div class="change-box">Kembalian: Rp ${o.change.toLocaleString('id-ID')}</div>
-      ` : ''}
-      <div class="footer">
-        <div class="line"></div>
-        <div>Terima kasih telah berbelanja!</div>
-        <div>Powered by DagangYuk</div>
-      </div>
-    </body>
-    </html>
-  `
+<div class="center bold xl" style="margin-bottom:1mm">${shopName}</div>
+${shopAddress ? `<div class="center" style="font-size:10px">${shopAddress}</div>` : ''}
+${shopPhone   ? `<div class="center" style="font-size:10px">Telp: ${shopPhone}</div>` : ''}
+<div class="center" style="font-size:9px;color:#555">Point of Sale</div>
+<div class="line"></div>
 
-  const win = window.open('', '_blank', 'width=400,height=600')
-  if (!win) { alert('Popup diblokir browser. Izinkan popup untuk mencetak.'); return }
+<div class="row"><span class="l">Invoice</span><span class="r">${o.invoice_number}</span></div>
+<div class="row"><span class="l">Tanggal</span><span class="r">${o.created_at ?? '-'}</span></div>
+<div class="row"><span class="l">Kasir</span><span class="r">${o.tenant_name ?? '-'}</span></div>
+<div class="row"><span class="l">Metode Bayar</span><span class="r">${payLabel[o.payment_method] ?? o.payment_method}</span></div>
+
+<div class="line"></div>
+<div class="bold" style="margin-bottom:2mm">ITEM PESANAN</div>
+
+${o.items.map(item => `
+<div class="row item-name"><span class="l">${item.product_name}</span></div>
+<div class="row item-sub">
+  <span class="l">${item.quantity} × Rp ${item.unit_price.toLocaleString('id-ID')}</span>
+  <span class="r">Rp ${item.subtotal.toLocaleString('id-ID')}</span>
+</div>`).join('')}
+
+<div class="line"></div>
+
+<div class="total-row"><span>TOTAL</span><span>Rp ${o.total_amount.toLocaleString('id-ID')}</span></div>
+
+${o.payment_method === 'cash' ? `
+<div class="row"><span class="l">Uang Diterima</span><span class="r">Rp ${o.paid_amount.toLocaleString('id-ID')}</span></div>
+<div class="change-box">Kembalian: Rp ${o.change.toLocaleString('id-ID')}</div>` : ''}
+
+<div class="footer">
+  <div class="line"></div>
+  <div>${shopFooter}</div>
+  <div style="margin-top:1mm">Simpan struk ini sebagai bukti pembayaran.</div>
+  <div style="margin-top:2mm;font-size:9px">Powered by DagangYuk POS</div>
+</div>
+
+<script>window.onload=function(){window.print();setTimeout(function(){window.close()},500)}<\/script>
+</body>
+</html>`
+
+  const win = window.open('', '_blank', 'width=340,height=600,scrollbars=no,toolbar=no')
+  if (!win) { alert('Izinkan popup browser untuk mencetak struk.'); return }
   win.document.write(html)
   win.document.close()
-  win.focus()
-  setTimeout(() => { win.print(); win.close() }, 300)
 }
 </script>
 
@@ -463,7 +493,7 @@ function printReceipt() {
           >
             <!-- Gambar / foto -->
             <div class="card-img"
-              :style="p.image ? `background-image:url(http://localhost:8000/storage/${p.image})` : ''">
+              :style="p.image ? `background-image:url(/storage/${p.image})` : ''">
               <div class="card-initial" v-if="!p.image">{{ p.name.charAt(0) }}</div>
               <span class="card-badge" :class="p.stock > 0 ? 'badge--on' : 'badge--off'">
                 {{ p.stock > 0 ? 'Tersedia' : 'Habis' }}
@@ -688,9 +718,6 @@ function printReceipt() {
                 </button>
                 <button :class="{ active: payMethod === 'mandiri_bill' }" @click="payMethod = 'mandiri_bill'">
                   <span>⇄</span> Mandiri VA
-                </button>
-                <button :class="{ active: payMethod === 'bni_va' }" @click="payMethod = 'bni_va'">
-                  <span>⇄</span> BNI VA
                 </button>
                 <button :class="{ active: payMethod === 'bri_va' }" @click="payMethod = 'bri_va'">
                   <span>⇄</span> BRI VA

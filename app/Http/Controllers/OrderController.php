@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ActivityLog;
 use App\Models\CashShift;
 use App\Models\Order;
 use App\Models\Product;
@@ -125,6 +126,13 @@ class OrderController extends Controller
 
                 return $order->load(['items.product:id,name', 'user:id,name', 'cashShift']);
             });
+
+            // Log transaksi setelah DB::transaction berhasil
+            ActivityLog::record(
+                'CREATE',
+                "Transaksi {$order->invoice_number} — Rp " . number_format($order->total_amount, 0, ',', '.') . " via {$order->payment_method}",
+                $order
+            );
 
             return response()->json([
                 'message' => 'Transaksi berhasil.',

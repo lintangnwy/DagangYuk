@@ -14,7 +14,7 @@ import StockPage     from '@/views/StockPage.vue'
 import SettingsPage  from '@/views/SettingsPage.vue'
 import ReportsPage   from '@/views/ReportsPage.vue'
 import CashShiftsReportPage from '@/views/CashShiftsReportPage.vue'
-import ActivityLogsPage from '@/views/ActivityLogsPage.vue'
+import ActivityLogsPage from '@/views/ActivityLogPage.vue'
 import { useAuthStore } from '@/stores/auth'
 
 const router = createRouter({

@@ -7,7 +7,7 @@ import api from '@/utils/axios'
 
 const auth = useAuthStore()
 const route = useRoute()
-const IMG  = 'http://localhost:8000/storage'
+const IMG  = '/storage'
 
 interface Category { id: number; name: string }
 interface Product  {
