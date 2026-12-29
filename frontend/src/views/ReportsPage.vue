@@ -2,6 +2,7 @@
 import { ref, onMounted } from 'vue'
 import AppLayout from '@/components/AppLayout.vue'
 import api from '@/utils/axios'
+import * as XLSX from 'xlsx'
 
 interface ReportSummary {
   revenue: number
@@ -90,10 +91,54 @@ function fmt(n: number) {
   return 'Rp\u00A0' + Number(n).toLocaleString('id-ID')
 }
 
+function exportExcel() {
+  if (!summary.value) return
+
+  const periodLabel = `${startDate.value} s/d ${endDate.value}`
+
+  // ── Sheet 1: Ringkasan ──────────────────────────────
+  const summaryData = [
+    ['LAPORAN LABA/RUGI'],
+    [`Periode: ${periodLabel}`],
+    [],
+    ['Metrik', 'Nilai (Rp)'],
+    ['Pendapatan Kotor', summary.value.revenue],
+    ['HPP / Harga Pokok Penjualan', summary.value.cogs],
+    ['Laba Bersih', summary.value.profit],
+    ['Total Transaksi', summary.value.total_orders],
+  ]
+  const wsSummary = XLSX.utils.aoa_to_sheet(summaryData)
+  wsSummary['!cols'] = [{ wch: 34 }, { wch: 20 }]
+
+  // ── Sheet 2: Rincian Produk ─────────────────────────
+  const detailHeader = ['No', 'Produk', 'Terjual (pcs)', 'Pendapatan (Rp)', 'HPP/Modal (Rp)', 'Laba/Rugi (Rp)', '% Margin']
+  const detailRows = breakdown.value.map((item, idx) => {
+    const margin = item.revenue > 0 ? ((item.profit / item.revenue) * 100).toFixed(1) + '%' : '0%'
+    return [idx + 1, item.name, item.qty, item.revenue, item.cogs, item.profit, margin]
+  })
+
+  // Tambah baris total
+  const totalRevenue = breakdown.value.reduce((s, i) => s + i.revenue, 0)
+  const totalCogs    = breakdown.value.reduce((s, i) => s + i.cogs,    0)
+  const totalProfit  = breakdown.value.reduce((s, i) => s + i.profit,  0)
+  const totalQty     = breakdown.value.reduce((s, i) => s + i.qty,     0)
+  detailRows.push(['', 'TOTAL', totalQty, totalRevenue, totalCogs, totalProfit, ''])
+
+  const wsDetail = XLSX.utils.aoa_to_sheet([detailHeader, ...detailRows])
+  wsDetail['!cols'] = [{ wch: 5 }, { wch: 28 }, { wch: 14 }, { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 10 }]
+
+  // ── Workbook ────────────────────────────────────────
+  const wb = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(wb, wsSummary, 'Ringkasan')
+  XLSX.utils.book_append_sheet(wb, wsDetail,  'Rincian Produk')
+
+  XLSX.writeFile(wb, `Laporan_Laba_Rugi_${startDate.value}_sd_${endDate.value}.xlsx`)
+}
+
 function exportCSV() {
   if (!summary.value || breakdown.value.length === 0) return
   
-  const headers = ['Produk', 'Terjual', 'Pendapatan', 'Harga Modal', 'Laba/Rugi']
+  const headers = ['Produk', 'Terjual', 'Pendapatan (Rp)', 'HPP/Modal (Rp)', 'Laba/Rugi (Rp)']
   const rows = breakdown.value.map(item => [
     `"${item.name}"`, 
     item.qty, 
@@ -156,11 +201,18 @@ onMounted(() => {
 
     <!-- Export Actions -->
     <div class="export-actions" v-if="summary">
+      <button class="btn-outline" @click="exportExcel">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/>
+          <line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/>
+        </svg>
+        Export Excel (.xlsx)
+      </button>
       <button class="btn-outline" @click="exportCSV">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
         </svg>
-        Export CSV/Excel
+        Export CSV
       </button>
       <button class="btn-outline" @click="printPDF">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -185,9 +237,9 @@ onMounted(() => {
           <p class="scard-sub">Total nilai penjualan</p>
         </div>
         <div class="scard">
-          <p class="scard-label">Total Harga Modal</p>
+          <p class="scard-label">HPP (Harga Pokok Penjualan)</p>
           <p class="scard-value cogs">{{ fmt(summary.cogs) }}</p>
-          <p class="scard-sub">HPP barang terjual</p>
+          <p class="scard-sub">Total modal barang terjual</p>
         </div>
         <div class="scard green">
           <p class="scard-label">Laba Bersih</p>
@@ -211,7 +263,7 @@ onMounted(() => {
                 <th>Produk</th>
                 <th class="right">Terjual</th>
                 <th class="right">Pendapatan</th>
-                <th class="right">Harga Modal</th>
+                <th class="right">HPP (Modal)</th>
                 <th class="right">Laba/Rugi</th>
               </tr>
             </thead>

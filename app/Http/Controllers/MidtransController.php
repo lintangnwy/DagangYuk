@@ -38,7 +38,7 @@ class MidtransController extends Controller
         $data = $request->validate([
             'order_id' => 'required|string|exists:orders,invoice_number',
             'customer' => 'nullable|string|max:100',
-            'payment_channel' => 'nullable|string|in:qris,bca_va,bni_va,bri_va,mandiri_bill,permata_va',
+            'payment_channel' => 'nullable|string|in:qris,transfer',
         ]);
 
         $user = $request->user();
@@ -62,15 +62,7 @@ class MidtransController extends Controller
                 'first_name' => $data['customer'] ?? $user->name,
                 'email'      => $user->email,
             ],
-            'enabled_payments' => match ($data['payment_channel'] ?? null) {
-                'qris' => ['qris'],
-                'bca_va' => ['bca_va'],
-                'bni_va' => ['bni_va'],
-                'bri_va' => ['bri_va'],
-                'mandiri_bill' => ['echannel'],
-                'permata_va' => ['permata_va'],
-                default => ['qris', 'bca_va', 'bni_va', 'bri_va', 'permata_va', 'echannel'],
-            },
+            'enabled_payments' => ['qris'],
             'qris' => [
                 'acquirer' => 'gopay',
             ],

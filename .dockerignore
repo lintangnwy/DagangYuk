@@ -1,0 +1,10 @@
+.git
+.env
+.env.*
+!.env.example
+vendor
+node_modules
+frontend
+public/build
+public/hot
+storage/app/public

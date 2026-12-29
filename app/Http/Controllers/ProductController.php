@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ActivityLog;
 use App\Models\Product;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -51,6 +52,8 @@ class ProductController extends Controller
 
         $product = Product::create($validated);
 
+        ActivityLog::record('CREATE', "Menambah produk: {$product->name}", $product, null, $product->toArray());
+
         return response()->json([
             'message' => 'Produk berhasil ditambahkan.',
             'data'    => $product->load('category:id,name'),
@@ -80,7 +83,10 @@ class ProductController extends Controller
             $validated['image'] = $request->file('image')->store('products', 'public');
         }
 
+        $before = $product->toArray();
         $product->update($validated);
+
+        ActivityLog::record('UPDATE', "Mengubah produk: {$product->name}", $product, $before, $product->fresh()->toArray());
 
         return response()->json([
             'message' => 'Produk berhasil diubah.',
@@ -96,6 +102,7 @@ class ProductController extends Controller
             Storage::disk('public')->delete($product->image);
         }
 
+        ActivityLog::record('DELETE', "Menghapus produk: {$product->name}", $product, $product->toArray(), null);
         $product->delete();
 
         return response()->json(['message' => 'Produk berhasil dihapus.']);

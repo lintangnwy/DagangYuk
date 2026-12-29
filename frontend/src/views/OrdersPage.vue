@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import AppLayout from '@/components/AppLayout.vue'
 import api from '@/utils/axios'
+import { exportOrdersReport } from '@/utils/excel'
 
 const auth = useAuthStore()
 
@@ -11,6 +12,7 @@ interface OrderItem {
   product_name: string
   quantity: number
   unit_price: number
+  cost_price: number
   subtotal: number
 }
 
